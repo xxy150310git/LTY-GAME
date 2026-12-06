@@ -137,6 +137,35 @@
     return new Promise(res => setTimeout(res, (total + lead + 0.25) * 1000));
   }
 
+  /* 预调度旋律到音频时钟（音游用）：一次性按 AudioContext 时间排好 N 遍，
+     返回 t0（旋律第一拍的音频时刻）与 perfStart（调用时的 performance.now），
+     二者严格同步 —— 谱面以 t0+lead 为原点即可与伴奏逐拍对齐，零漂移。 */
+  function scheduleMelody(jianpu, bpm, opts){
+    opts = opts || {};
+    const c = ensure();
+    const notes = parseJianpu(jianpu);
+    if (!notes.length) return null;
+    const spb = 60 / (bpm || 100);
+    const loopSec = notes.reduce((m,n)=> Math.max(m, n.beat + n.dur), 0) * spb;
+    const loops = opts.loops || 1;
+    const lead = 0.06;
+    const t0 = c.currentTime + (opts.delay == null ? 0.12 : opts.delay);
+    const perfStart = performance.now();
+
+    for (let r = 0; r < loops; r++){
+      const off = r * loopSec;
+      notes.forEach(n => {
+        tone(midiToFreq(n.midi), lead + off + n.beat*spb,
+             Math.max(0.09, n.dur*spb*0.88), {
+          type: opts.type || 'triangle',
+          gain: opts.gain || 0.2,
+          cutoff: opts.cutoff || 3000
+        });
+      });
+    }
+    return { t0, lead, perfStart, loopSec, spb };
+  }
+
   function stopAll(){
     const c = ensure();
     activeNodes.slice().forEach(rec => {
@@ -167,7 +196,7 @@
   };
 
   S.Audio = {
-    ensure, tone, noise, parseJianpu, playMelody, stopAll,
+    ensure, tone, noise, parseJianpu, playMelody, scheduleMelody, stopAll,
     sfx(name){ const f = SFX[name]; if (f) f(); },
     midiToFreq,
     /* 主音量 0~1，设置面板用 */

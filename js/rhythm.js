@@ -30,7 +30,9 @@
   let st = null;
   let diffKey = 'easy';
 
-  /* ---------- 谱面生成 ---------- */
+  /* ---------- 谱面生成 ----------
+     原则：谱面时刻只取节拍网格上的点（整拍 / 半拍），
+     伴奏从同一音频时钟逐拍对齐 —— 音符永远踩在音乐里。 */
 
   function buildChart(song){
     const m = S.MELODIES[song.id];
@@ -66,27 +68,28 @@
           lane = (lane + 2) % 4;
         }
 
-        const note = { beat: base, lane, midi: n.midi, kind: 'tap' };
+        // 主旋律音：永远排在旋律发声的那一拍上
+        const note = { beat: base, lane, midi: n.midi, kind: 'tap', main: true };
         chart.push(note);
         prev = note;
 
-        // 慢歌一拍太宽，多半拍弱拍补密度，手感才连贯
-        if (m.bpm <= 100 && n.dur === 1){
+        // 慢歌一拍太宽：补半拍 off-beat 弱拍（0.5 是标准节拍点，swing 手感）
+        if (m.bpm <= 100){
           chart.push({
             beat: base + 0.5, lane: (lane + 1) % 4,
             midi: n.midi, kind: 'tap', weak: true
           });
         }
 
-        // 长音在中段补一下，别让手闲太久
-        if (n.dur >= 2){
+        // 长音：旋律拖的每一拍都落一个弱拍（正好踩鼓点），不多不少
+        for (let k = 1; k < n.dur; k++){
           chart.push({
-            beat: base + n.dur * 0.55, lane: (lane + 2) % 4,
-            midi: n.midi, kind: 'tap'
+            beat: base + k, lane: (lane + (k % 2 ? 2 : 1)) % 4,
+            midi: n.midi, kind: 'tap', weak: true
           });
         }
 
-        // 小节首拍加重音：右手侧补一个对位轨
+        // 小节首拍加重音：与主旋律同拍同刻的双押
         if (n.beat % 4 === 0){
           chart.push({
             beat: base, lane: (lane + 2) % 4,
@@ -98,17 +101,26 @@
 
     chart.sort((a, b) => a.beat - b.beat || a.lane - b.lane);
 
-    /* 同轨过近的音符会互相抢判定，去重 */
+    /* 同轨过近的音符会互相抢判定，去重 —— 但主旋律音永远优先保留 */
     const kept = [];
-    let lastBeat = [-9, -9, -9, -9];
+    const lastBeat = [-9, -9, -9, -9];
     chart.forEach(c => {
-      if (c.beat - lastBeat[c.lane] < 0.42) return;
+      const lb = lastBeat[c.lane];
+      if (c.beat - lb < 0.3){
+        // 主旋律音可以顶掉同轨的填充音
+        const prevC = kept[kept.length - 1];
+        if (c.main && prevC && prevC.lane === c.lane && !prevC.main){
+          kept[kept.length - 1] = c;
+          lastBeat[c.lane] = c.beat;
+        }
+        return;
+      }
       lastBeat[c.lane] = c.beat;
       kept.push(c);
     });
 
     kept.forEach(c => { c.time = c.beat * spb * 1000; });
-    return { notes: kept, bpm: m.bpm, spb, jp: m.jp };
+    return { notes: kept, bpm: m.bpm, spb, jp: m.jp, repeat: REPEAT, loopLen };
   }
 
   /* ---------- 舞台尺寸 ---------- */
@@ -257,14 +269,28 @@
     }
   }
 
-  /* ---------- 伴奏 ---------- */
+  /* ---------- 伴奏 ----------
+     不再用 setTimeout 链循环（每遍误差累积），
+     改为一次性按 AudioContext 时钟预调度整局伴奏，
+     谱面以伴奏第一拍为原点计时 —— 逐拍严格对齐。 */
 
-  function startBg(token){
-    if (!st || st.ended || st.token !== token) return;
+  const BG_LEAD = 0.06;   // 与 audio.js 内 lead 一致
+
+  function startBg(chart){
     const m = S.MELODIES[st.song.id];
     if (!m) return;
-    S.Audio.playMelody(m.jp, m.bpm, { gain: 0.06, type: 'sine' })
-      .then(() => startBg(token));
+    const last = st.chart[st.chart.length - 1];
+    // 伴奏循环到谱面最后一个音符之后再留 1.5 秒
+    const needMs = last.time + 1500;
+    const loopMs = chart.loopLen * chart.spb * 1000;
+    const loops = Math.max(1, Math.min(6, Math.ceil(needMs / loopMs)));
+
+    const bg = S.Audio.scheduleMelody(m.jp, m.bpm, {
+      // 伴奏第一拍正好落在倒数结束的那一刻（startAt）
+      delay: 2.6 - BG_LEAD,
+      loops, gain: 0.06, type: 'sine'
+    });
+    if (bg) st.startAt = bg.perfStart + 2600;   // 谱面时钟原点与伴奏 t0 同步
   }
 
   /* ---------- 开局 / 结算 ---------- */
@@ -309,6 +335,10 @@
     mountNotes(chart.notes);
     hud();
 
+    // 预调度伴奏：必须在用户手势回调内执行（AudioContext 权限），
+    // 同时把谱面时钟原点对齐到伴奏第一拍
+    startBg(chart);
+
     // 倒数
     const cd = $('#rhythmCount');
     let n = 3;
@@ -328,8 +358,6 @@
     setTimeout(() => {
       if (!st || st.token !== token) return;
       st.live = true;
-      S.Audio.ensure();
-      startBg(token);
       loop();
     }, 2600);
   }
