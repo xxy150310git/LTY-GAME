@@ -1,289 +1,330 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>洛天依接歌词 · 锦依卫特训</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0A1628">
+<title>锦依卫特训 · 洛天依同人小游戏</title>
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div class="deco deco-1"></div>
-  <div class="deco deco-2"></div>
-  <div class="deco deco-3"></div>
 
-  <main class="card">
+<a class="skip-link" id="skipLink" href="#stage">跳到主要内容</a>
 
-    <!-- 顶部标题 -->
-    <header class="head">
-      <h1 class="title">洛天依接歌词</h1>
-      <p class="subtitle">锦依卫特训</p>
-    </header>
+<!-- 背景：荧光棒海 -->
+<div class="bg" aria-hidden="true">
+  <div class="sticks" id="sticks"></div>
+  <div class="aurora aurora-a"></div>
+  <div class="aurora aurora-b"></div>
+  <div class="grain"></div>
+</div>
 
-    <!-- 第一屏：开始 -->
-    <section class="screen is-active" id="screen-start">
-      <p class="intro-line" id="mode-intro">我说上半句，你选出下半句。</p>
-      <p class="intro-line intro-dim" id="mode-hint">四选一，答对一题加 10 分。</p>
+<div id="app">
 
-      <!-- 账号与积分：两个互不相干的入口，各自点进各自的页面 -->
-      <div class="entry-row">
-        <button class="entry-btn" id="btn-account" type="button">
-          <span class="entry-btn-label">账号</span>
-          <b class="entry-btn-value" id="account-name">登录</b>
-          <span class="entry-btn-arrow">›</span>
-        </button>
-
-        <button class="entry-btn" id="btn-shop" type="button">
-          <span class="entry-btn-label">积分</span>
-          <b class="entry-btn-value" id="points-value">0</b>
-          <span class="entry-btn-arrow">›</span>
-        </button>
-      </div>
-
-      <div class="seg-block">
-        <span class="seg-label">玩法</span>
-        <div class="segmented" id="mode-group"></div>
-      </div>
-
-      <div class="seg-block" id="size-block">
-        <span class="seg-label" id="size-label">每轮题数</span>
-        <div class="segmented" id="size-group"></div>
-      </div>
-
-      <!-- 点开歌曲库弹窗 -->
-      <button class="filter-entry" id="btn-filter" type="button">
-        <span class="filter-entry-box">
-          <span class="filter-entry-title">歌曲库</span>
-          <span class="filter-entry-sub" id="pool-info">加载中……</span>
-        </span>
-        <span class="filter-entry-arrow">›</span>
+  <!-- ========== 顶栏 ========== -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">锦</span>
+      <span class="brand-text">
+        <strong>锦依卫特训</strong>
+        <small>洛天依同人 · 非官方作品</small>
+      </span>
+    </div>
+    <div class="topbar-right">
+      <button class="star-chip" id="starChip" title="查看曲目图鉴">
+        <svg viewBox="0 0 24 24" class="ico"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
+        <b id="starCount">0</b><em>/100</em>
       </button>
+      <span class="sync-badge" id="syncBadge" data-state="idle" title="本地模式"></span>
+      <button class="ghost-btn" id="galleryBtn">图鉴</button>
+      <button class="ghost-btn" id="rankBtn">排行</button>
+      <button class="ghost-btn icon-btn" id="settingBtn" title="设置">⚙</button>
+    </div>
+  </header>
 
-      <!-- 复习依下：看已勾选这几首歌的歌词 -->
-      <button class="btn btn-ghost" id="btn-review" type="button">复习依下</button>
+  <main id="stage">
 
-      <button class="btn btn-main" id="btn-start" type="button">开始特训</button>
+    <!-- ========== 主页 ========== -->
+    <section class="view is-active" id="view-home">
+      <div class="home-head">
+        <p class="eyebrow"><span class="line"></span>TRAINING CAMP · 五间训练室
+          <button class="guide-again" id="guideAgain" title="重看说明">?</button>
+        </p>
+        <h1>今天，练哪一间？</h1>
+        <p class="home-sub">五间训练室每天开门，不分先后。想把哪首练到 S，就从哪首开始。</p>
+      </div>
+
+      <div class="mode-grid" id="modeGrid"></div>
+
+      <div class="tian-bar" id="tianBar">
+        <div class="tian-avatar" aria-hidden="true">
+          <span class="tian-eye l"></span><span class="tian-eye r"></span>
+        </div>
+        <div class="tian-say">
+          <b>天钿</b>
+          <p id="tianLine">华风夏韵，洛水天依。今天练哪一项？</p>
+        </div>
+        <button class="tian-next" id="tianNext" title="换一句">↻</button>
+      </div>
     </section>
 
-    <!-- 第二屏：答题 -->
-    <section class="screen" id="screen-quiz">
-      <div class="meta">
-        <span class="meta-progress" id="progress">第 1 / 10 题</span>
-        <span class="meta-score" id="score-now">0 分</span>
+    <!-- ========== 答题（①②共用） ========== -->
+    <section class="view" id="view-quiz">
+      <div class="play-top">
+        <button class="round-btn" id="quizBack" title="返回">←</button>
+        <div class="play-meta">
+          <b id="playMode">歌词接句</b>
+          <span id="playStep">第 1 / 10 题</span>
+        </div>
+        <div class="combo-box" id="comboBox"><em>COMBO</em><b id="comboNum">0</b></div>
       </div>
 
-      <div class="song-chip" id="song-name">《蝴蝶》</div>
+      <div class="timer"><i id="timerBar"></i></div>
 
-      <p class="question" id="question-line">上半句</p>
+      <div class="quiz-body">
+        <div class="q-tag" id="qTag">看词猜歌</div>
+        <div id="questionArea"></div>
+        <div class="q-hint" id="qHint"></div>
+        <div class="options" id="optionsArea"></div>
+      </div>
 
-      <!-- 已拥有的消耗型道具在这里用（没登录 / 没道具时整栏收起） -->
-      <div class="item-bar" id="item-bar" hidden></div>
-
-      <div class="options" id="options"></div>
-
-      <p class="feedback" id="feedback"></p>
+      <div class="play-foot">
+        <span>得分</span><b id="scoreNow">0</b>
+        <span class="dot">·</span>
+        <span>正确</span><b id="correctNow">0</b>
+      </div>
     </section>
 
-    <!-- 第三屏：结果 -->
-    <section class="screen" id="screen-result">
-      <h2 class="result-title">特训结束</h2>
-
-      <div class="result-box">
-        <div class="result-row">
-          <span class="result-label">总分</span>
-          <span class="result-value" id="final-score">0</span>
+    <!-- ========== 歌词复原 ========== -->
+    <section class="view" id="view-order">
+      <div class="play-top">
+        <button class="round-btn" id="orderBack" title="返回">←</button>
+        <div class="play-meta">
+          <b>歌词复原</b>
+          <span id="orderMeta">点两句交换，排回原来的顺序</span>
         </div>
-        <div class="result-row">
-          <span class="result-label">正确率</span>
-          <span class="result-value" id="final-acc">0%</span>
-        </div>
-        <div class="result-row">
-          <span class="result-label">答对</span>
-          <span class="result-value" id="final-right">0 题</span>
+        <div class="order-year" id="orderYear">2016</div>
+      </div>
+      <div class="order-body">
+        <div class="q-tag" id="orderSong">曲名</div>
+        <div class="order-list" id="orderList"></div>
+        <div class="order-actions">
+          <button class="btn-primary" id="orderSubmit">提交答案</button>
+          <button class="btn-ghost" id="orderReset">重新打乱</button>
         </div>
       </div>
-
-      <p class="result-rank" id="final-rank"></p>
-
-      <p class="result-sync" id="result-sync"></p>
-
-      <button class="btn btn-main" id="btn-restart" type="button">再来一次</button>
     </section>
 
-    <!-- 第四屏：记忆翻牌 -->
-    <section class="screen" id="screen-memory">
-      <div class="meta">
-        <span class="meta-progress" id="mem-time">用时 00:00</span>
-        <span class="meta-score" id="mem-moves">步数 0</span>
+    <!-- ========== 应援打call（音游） ========== -->
+    <section class="view" id="view-rhythm">
+      <div class="play-top">
+        <button class="round-btn" id="rhythmBack" title="返回">←</button>
+        <div class="play-meta">
+          <b id="rSong">应援打call</b>
+          <span id="rStep">选一首，开始应援</span>
+        </div>
+        <div class="combo-box" id="rComboBox"><em>COMBO</em><b id="rCombo">0</b></div>
       </div>
 
-      <div class="song-chip" id="mem-progress">已配对 0 / 8</div>
-
-      <div class="mem-board" id="mem-board"></div>
-
-      <p class="feedback" id="mem-feedback"></p>
-
-      <div class="mem-foot">
-        <button class="btn btn-ghost" id="btn-mem-back" type="button">返回首页</button>
-        <button class="btn btn-main" id="btn-mem-restart" type="button">重开一局</button>
+      <div class="rhythm-stage" id="rhythmStage">
+        <div class="rhythm-lanes" aria-hidden="true">
+          <i></i><i></i><i></i><i></i>
+        </div>
+        <div class="rhythm-notes" id="rhythmNotes"></div>
+        <div class="rhythm-judge"></div>
+        <div class="rhythm-pop" id="rhythmPop"></div>
+        <div class="rhythm-count" id="rhythmCount"></div>
+        <div class="rhythm-hint" id="rhythmHint">D  F  J  K</div>
       </div>
+
+      <div class="rhythm-keys">
+        <button data-lane="0" id="rKey0"><b>D</b></button>
+        <button data-lane="1" id="rKey1"><b>F</b></button>
+        <button data-lane="2" id="rKey2"><b>J</b></button>
+        <button data-lane="3" id="rKey3"><b>K</b></button>
+      </div>
+
+      <div class="play-foot">
+        <span>得分</span><b id="rScore">0</b>
+        <span class="dot">·</span>
+        <span>难度</span><b id="rDiff">轻松</b>
+      </div>
+    </section>
+
+    <!-- ========== 安可场 ========== -->
+    <section class="view" id="view-encore">
+      <div class="play-top">
+        <button class="round-btn" id="encoreBack" title="返回">←</button>
+        <div class="play-meta">
+          <b>安可场</b>
+          <span id="encoreStep">准备开演</span>
+        </div>
+        <div class="encore-life" id="encoreLife" title="剩余生命">
+          <i></i><i></i><i></i>
+        </div>
+      </div>
+
+      <div class="timer"><i id="encoreTimer"></i></div>
+
+      <div class="quiz-body">
+        <div class="q-tag" id="encoreTag">安可场</div>
+        <div id="encoreStage"></div>
+        <div class="q-hint" id="encoreHint"></div>
+        <div class="options" id="encoreOpts"></div>
+      </div>
+
+      <div class="play-foot">
+        <span>得分</span><b id="encoreScore">0</b>
+        <span class="dot">·</span>
+        <span>剩余生命</span><b id="encoreLeft">3</b>
+      </div>
+    </section>
+
+    <!-- ========== 建设中 ========== -->
+    <section class="view" id="view-soon">
+      <div class="soon-wrap">
+        <div class="soon-badge">施工中</div>
+        <h2 id="soonTitle">应援打call</h2>
+        <p id="soonDesc">这一间还在挂灯、调音。先练别的吧。</p>
+        <div class="soon-progress"><i></i></div>
+        <p class="soon-note">M3 阶段交付：四轨下落 + 判定窗口 + 6 首精修谱面</p>
+        <button class="btn-primary" id="soonBack">回大厅</button>
+      </div>
+    </section>
+
+    <!-- ========== 排行榜 ========== -->
+    <section class="view" id="view-rank">
+      <div class="gallery-top">
+        <button class="round-btn" id="rankBack" title="返回">←</button>
+        <div class="play-meta">
+          <b>星数排行</b>
+          <span id="rankStat">加载中…</span>
+        </div>
+      </div>
+
+      <div class="rank-me" id="rankMe" hidden>
+        <div class="rank-me-info">
+          <b>你的昵称</b>
+          <span>填了才会出现在榜上，最多 12 字</span>
+        </div>
+        <input type="text" id="rankNick" maxlength="12" placeholder="匿名锦依卫">
+        <button class="btn-primary" id="rankSave">保存</button>
+      </div>
+
+      <div class="rank-list" id="rankList"></div>
+
+      <p class="legal">榜单只显示昵称与星数，不收集任何个人信息 · 昵称请勿填写真实身份</p>
+    </section>
+
+    <!-- ========== 图鉴 ========== -->
+    <section class="view" id="view-gallery">
+      <div class="gallery-top">
+        <button class="round-btn" id="galleryBack" title="返回">←</button>
+        <div class="play-meta">
+          <b>曲目图鉴</b>
+          <span id="galleryStat">已点亮 0 / 100 星</span>
+        </div>
+      </div>
+      <p class="gallery-tip">每首歌在五个训练室里各有一颗星。拿到 S 即可点亮。</p>
+      <div class="card-grid" id="cardGrid"></div>
+      <p class="legal">同人作品，与版权方无关 · 歌词均为片段引用，著作权属原权利人</p>
     </section>
 
   </main>
+</div>
 
-  <!-- 通关庆祝 -->
-  <div class="celebrate" id="celebrate" hidden>
-    <div class="confetti" id="confetti"></div>
-
-    <div class="celebrate-panel">
-      <div class="celebrate-star">★</div>
-      <h2 class="celebrate-title">全部配对成功！</h2>
-      <p class="celebrate-stat" id="celebrate-stat">用时 00:00 · 0 步</p>
-      <p class="celebrate-rank" id="celebrate-rank"></p>
-
-      <div class="celebrate-btns">
-        <button class="btn btn-ghost" id="btn-mem-home" type="button">回到首页</button>
-        <button class="btn btn-main" id="btn-mem-again" type="button">再来一局</button>
-      </div>
+<!-- ========== 结算浮层 ========== -->
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet" id="sheet">
+    <p class="sheet-eyebrow">TRAINING RESULT</p>
+    <div class="grade" id="grade">S</div>
+    <h2 id="sheetTitle">训练完成</h2>
+    <p class="sheet-desc" id="sheetDesc">天钿在观众席上挥了挥荧光棒。</p>
+    <div class="sheet-stats">
+      <div><b id="stCorrect">0/10</b><span>正确</span></div>
+      <div><b id="stScore">0</b><span>得分</span></div>
+      <div><b id="stCombo">0</b><span>最高连击</span></div>
+    </div>
+    <div class="sheet-detail" id="sheetDetail" hidden></div>
+    <div class="sheet-actions">
+      <button class="btn-primary" id="btnAgain">再来一局</button>
+      <button class="btn-ghost" id="btnHome">回大厅</button>
     </div>
   </div>
+</div>
 
-  <!-- 歌曲库弹窗 -->
-  <div class="modal" id="modal" hidden>
-    <div class="modal-mask" id="modal-mask"></div>
+<!-- ========== 设置浮层 ========== -->
+<div class="overlay" id="settingSheet" hidden>
+  <div class="sheet sheet-setting">
+    <p class="sheet-eyebrow">SETTINGS</p>
+    <h2>设置</h2>
 
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="set-row">
+      <div class="set-label"><b>音效音量</b><span id="volVal">32%</span></div>
+      <input type="range" id="volRange" min="0" max="100" value="32">
+    </div>
 
-      <header class="modal-head">
-        <h2 class="modal-title" id="modal-title">本网站已收录 0 首歌曲</h2>
-        <button class="modal-close" id="modal-close" type="button" aria-label="关闭">×</button>
-      </header>
+    <div class="set-row">
+      <div class="set-label"><b>背景动效</b><span>荧光棒摆动与视差</span></div>
+      <button class="toggle" id="toggleMotion" data-on="1"><i></i></button>
+    </div>
 
-      <label class="check-all">
-        <input type="checkbox" id="check-all">
-        <span>全部选择 / 全部取消选择</span>
-      </label>
+    <div class="set-row">
+      <div class="set-label"><b>云端同步</b><span id="cloudState">检测中…</span></div>
+      <button class="toggle" id="toggleCloud" data-on="1"><i></i></button>
+    </div>
 
-      <div class="song-rows" id="song-rows"></div>
+    <div class="set-row">
+      <div class="set-label"><b>音游键位</b><span>当前 D F J K</span></div>
+      <span class="set-static">固定</span>
+    </div>
 
-      <footer class="modal-foot">
-        <button class="btn btn-ghost" id="btn-export" type="button">导出 PDF</button>
-        <button class="btn btn-main" id="btn-done" type="button">完成</button>
-      </footer>
+    <p class="set-note">
+      存档保存在本机浏览器（localStorage）。清理浏览器数据会一并清掉记录。
+    </p>
 
+    <div class="set-danger">
+      <button class="btn-ghost danger" id="btnReset">清空全部记录</button>
+      <span id="resetTip"></span>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn-primary" id="btnCloseSet">关闭</button>
     </div>
   </div>
+</div>
 
-  <!-- 复习依下：看已勾选那几首歌的完整歌词 -->
-  <div class="modal" id="review" hidden>
-    <div class="modal-mask" id="review-mask"></div>
-
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="review-title">
-
-      <header class="modal-head">
-        <h2 class="modal-title" id="review-title">复习依下</h2>
-        <button class="modal-close" id="review-close" type="button" aria-label="关闭">×</button>
-      </header>
-
-      <p class="review-sub" id="review-sub"></p>
-
-      <!-- 选了很多歌时的快速跳转条 -->
-      <div class="review-jump" id="review-jump" hidden></div>
-
-      <div class="review-list" id="review-list"></div>
-
-      <footer class="modal-foot">
-        <button class="btn btn-main" id="review-done" type="button">记住啦</button>
-      </footer>
-
+<!-- ========== 首访引导 ========== -->
+<div class="overlay" id="guide" hidden>
+  <div class="sheet sheet-guide">
+    <p class="guide-no" id="guideNo">01</p>
+    <h2 id="guideTitle">这里是五间训练室</h2>
+    <p class="guide-desc" id="guideDesc"></p>
+    <p class="guide-hint" id="guideHint"></p>
+    <div class="guide-dots"><i class="on"></i><i></i><i></i></div>
+    <div class="sheet-actions">
+      <button class="btn-primary" id="guideNext">下一步</button>
+      <button class="btn-ghost" id="guideSkip">跳过</button>
     </div>
   </div>
+</div>
 
-  <!-- 账号与积分商店 -->
-  <div class="modal" id="user" hidden>
-    <div class="modal-mask" id="user-mask"></div>
+<audio id="sfxNone" preload="none"></audio>
 
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="user-title">
-
-      <header class="modal-head">
-        <h2 class="modal-title" id="user-title">我的账号</h2>
-        <button class="modal-close" id="user-close" type="button" aria-label="关闭">×</button>
-      </header>
-
-      <div class="segmented user-tabs">
-        <button class="seg-btn" id="tab-account" type="button">账号</button>
-        <button class="seg-btn" id="tab-shop" type="button">积分商店</button>
-      </div>
-
-      <!-- 视图一：账号 -->
-      <div class="user-view" id="view-account">
-        <p class="review-sub" id="account-sub"></p>
-
-        <!-- 未登录 -->
-        <div id="auth-box">
-          <label class="field">
-            <span class="field-label">昵称（注册时用，可以留空）</span>
-            <input class="field-input" id="auth-nick" type="text" maxlength="12" autocomplete="nickname"
-                   placeholder="锦依卫">
-          </label>
-          <label class="field">
-            <span class="field-label">邮箱</span>
-            <input class="field-input" id="auth-email" type="email" autocomplete="email"
-                   placeholder="you@example.com">
-          </label>
-          <label class="field">
-            <span class="field-label">密码（至少 6 位）</span>
-            <input class="field-input" id="auth-pass" type="password" autocomplete="current-password"
-                   placeholder="••••••">
-          </label>
-          <p class="form-tip" id="auth-tip"></p>
-          <div class="modal-foot">
-            <button class="btn btn-ghost" id="btn-login" type="button">登录</button>
-            <button class="btn btn-main" id="btn-register" type="button">注册</button>
-          </div>
-        </div>
-
-        <!-- 已登录 -->
-        <div id="me-box" hidden>
-          <div class="me-row"><span>积分余额</span><b id="me-points">0</b></div>
-          <div class="me-row"><span>待同步答题</span><b id="me-pending">0 条</b></div>
-
-          <!-- 昵称可以自己改，改完写回账号 -->
-          <div class="nick-edit">
-            <input class="field-input nick-input" id="nick-input" type="text" maxlength="12"
-                   autocomplete="off" placeholder="起个名字">
-            <button class="btn btn-main nick-save" id="btn-save-nick" type="button">保存</button>
-          </div>
-          <p class="form-tip" id="nick-tip"></p>
-
-          <p class="review-sub me-items-title">已拥有的物品</p>
-          <div class="shop-list" id="me-items"></div>
-          <div class="modal-foot">
-            <button class="btn btn-ghost" id="btn-sync" type="button">立即同步</button>
-            <button class="btn btn-main" id="btn-logout" type="button">退出登录</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 视图二：积分商店 -->
-      <div class="user-view" id="view-shop" hidden>
-        <p class="review-sub" id="shop-sub"></p>
-        <div class="shop-list" id="shop-list"></div>
-      </div>
-
-      <footer class="modal-foot">
-        <button class="btn btn-main" id="user-done" type="button">关闭</button>
-      </footer>
-
-    </div>
-  </div>
-
-  <!-- 打印用容器：只在打印／导出 PDF 时显示 -->
-  <div class="print-root" id="print-root"></div>
-
-  <!-- config.js 由 tools/build-config.js 生成；store/api 是本地存储与后端客户端 -->
-  <script src="config.js"></script>
-  <script src="store.js"></script>
-  <script src="api.js"></script>
-  <script src="app.js"></script>
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/melody.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/save.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/picker.js"></script>
+<script src="js/quiz.js"></script>
+<script src="js/order.js"></script>
+<script src="js/rhythm.js"></script>
+<script src="js/encore.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/rank.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
