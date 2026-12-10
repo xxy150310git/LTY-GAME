@@ -1,9 +1,10 @@
 /* ==========================================================
-   ③ 应援打call —— 四轨下落音游
+   ③ 应援打call —— 四轨下落音游（逐字谱）
    ------------------------------------------------------------
-   谱面由 melody.js 的示意旋律自动生成：音高决定轨道，
-   长音拆双击，小节首拍加重音双押，循环三遍。
-   伴奏仍是 Web Audio 实时合成，不引入任何音频文件。
+   谱面由 melody.js 的示意旋律 + 歌词逐字生成：
+   歌词每个字对应一个音符，字落在旋律中该音的发声拍点上，
+   音符上直接显示这个字 —— 打的就是整句歌词。
+   伴奏与谱面共用 AudioContext 时钟预调度，逐拍对齐。
    ========================================================== */
 
 (function(){
@@ -31,8 +32,11 @@
   let diffKey = 'easy';
 
   /* ---------- 谱面生成 ----------
-     原则：谱面时刻只取节拍网格上的点（整拍 / 半拍），
-     伴奏从同一音频时钟逐拍对齐 —— 音符永远踩在音乐里。 */
+     逐字谱：歌词的每个字就是一个音符。
+     第 i 个字落在旋律第 (i % N) 个音的发声拍点上（N 为一遍旋律的音数），
+     循环整首旋律直至唱完歌词 —— 音符永远踩在歌的节奏里。 */
+
+  const LYRIC_STRIP = /[\s，。！？、'"「」：；…·—\-.!?~,(（)）]/g;
 
   function buildChart(song){
     const m = S.MELODIES[song.id];
@@ -41,86 +45,50 @@
     const raw = S.Audio.parseJianpu(m.jp);
     if (!raw.length) return null;
 
+    // 歌词逐字（去空白与标点）
+    const chars = (song.lines || []).join('').replace(LYRIC_STRIP, '').split('');
+    if (!chars.length) chars.push('♪');
+
     const spb = 60 / m.bpm;                       // 每拍秒数
     const loopLen = Math.max(...raw.map(n => n.beat + n.dur));
     const midis = raw.map(n => n.midi);
     const lo = Math.min(...midis);
     const span = Math.max(1, Math.max(...midis) - lo);
 
-    const chart = [];
-
-    // 目标单局 30 秒：慢歌循环少遍，快歌多遍，避免慢歌拖到 45 秒以上
+    // 循环遍数：至少 2 遍（尽量把名句唱完），上限 5 防止慢歌拖太长
     const targetBeats = 30 * m.bpm / 60;
-    const REPEAT = Math.max(1, Math.min(3, Math.floor(targetBeats / loopLen)));
+    const needRepeat = Math.ceil(chars.length / raw.length);
+    const REPEAT = Math.max(1, Math.min(5, needRepeat,
+      Math.max(2, Math.floor(targetBeats / loopLen))));
 
-    for (let r = 0; r < REPEAT; r++){
-      let prev = null;
-      raw.forEach(n => {
-        const base = n.beat + r * loopLen;
+    const chart = [];
+    const cap = REPEAT * raw.length;
+    const useChars = chars.slice(0, cap);         // 旋律遍数封顶时截断
 
-        // 音高 → 轨道：整曲音域四等分
-        let lane = Math.round((n.midi - lo) / span * 3);
-        lane = Math.max(0, Math.min(3, lane));
-        if (r % 2 === 1) lane = 3 - lane;          // 第二遍镜像，避免重复感
+    let prevLane = -1;
+    useChars.forEach((ch, i) => {
+      const n = raw[i % raw.length];
+      const r = Math.floor(i / raw.length);
+      const base = n.beat + r * loopLen;
 
-        // 同轨避让：旋律常在窄音区连走，连打一条轨手感很差，跳到对侧
-        if (prev && prev.lane === lane && base - prev.beat < 1.8){
-          lane = (lane + 2) % 4;
-        }
+      // 音高 → 轨道：整曲音域四等分
+      let lane = Math.round((n.midi - lo) / span * 3);
+      lane = Math.max(0, Math.min(3, lane));
+      if (r % 2 === 1) lane = 3 - lane;          // 第二遍镜像，避免重复感
 
-        // 主旋律音：永远排在旋律发声的那一拍上
-        const note = { beat: base, lane, midi: n.midi, kind: 'tap', main: true };
-        chart.push(note);
-        prev = note;
-
-        // 慢歌一拍太宽：补半拍 off-beat 弱拍（0.5 是标准节拍点，swing 手感）
-        if (m.bpm <= 100){
-          chart.push({
-            beat: base + 0.5, lane: (lane + 1) % 4,
-            midi: n.midi, kind: 'tap', weak: true
-          });
-        }
-
-        // 长音：旋律拖的每一拍都落一个弱拍（正好踩鼓点），不多不少
-        for (let k = 1; k < n.dur; k++){
-          chart.push({
-            beat: base + k, lane: (lane + (k % 2 ? 2 : 1)) % 4,
-            midi: n.midi, kind: 'tap', weak: true
-          });
-        }
-
-        // 小节首拍加重音：与主旋律同拍同刻的双押
-        if (n.beat % 4 === 0){
-          chart.push({
-            beat: base, lane: (lane + 2) % 4,
-            midi: n.midi + 7, kind: 'accent'
-          });
-        }
-      });
-    }
-
-    chart.sort((a, b) => a.beat - b.beat || a.lane - b.lane);
-
-    /* 同轨过近的音符会互相抢判定，去重 —— 但主旋律音永远优先保留 */
-    const kept = [];
-    const lastBeat = [-9, -9, -9, -9];
-    chart.forEach(c => {
-      const lb = lastBeat[c.lane];
-      if (c.beat - lb < 0.3){
-        // 主旋律音可以顶掉同轨的填充音
-        const prevC = kept[kept.length - 1];
-        if (c.main && prevC && prevC.lane === c.lane && !prevC.main){
-          kept[kept.length - 1] = c;
-          lastBeat[c.lane] = c.beat;
-        }
-        return;
+      // 同轨避让：窄音区连走时跳到对侧，手感更好
+      const prevN = chart[chart.length - 1];
+      if (lane === prevLane && prevN && base - prevN.beat < 1.8){
+        lane = (lane + 2) % 4;
       }
-      lastBeat[c.lane] = c.beat;
-      kept.push(c);
+      prevLane = lane;
+
+      chart.push({ beat: base, lane, midi: n.midi, kind: 'tap', ch });
     });
 
-    kept.forEach(c => { c.time = c.beat * spb * 1000; });
-    return { notes: kept, bpm: m.bpm, spb, jp: m.jp, repeat: REPEAT, loopLen };
+    // 旋律拍点单调递增，天然不会同轨抢判定，无需去重
+    chart.forEach(c => { c.time = c.beat * spb * 1000; });
+    return { notes: chart, bpm: m.bpm, spb, jp: m.jp, repeat: REPEAT, loopLen };
   }
 
   /* ---------- 舞台尺寸 ---------- */
@@ -141,7 +109,8 @@
 
     chart.forEach((c, i) => {
       const el = document.createElement('div');
-      el.className = 'rnote' + (c.kind === 'accent' ? ' accent' : '');
+      el.className = 'rnote';
+      if (c.ch) el.textContent = c.ch;           // 音符上显示歌词字
       el.dataset.i = i;
       el.dataset.lane = c.lane;
       // 轨道内居中，留出 4% 边距（相对舞台宽），避免长条横杠观感

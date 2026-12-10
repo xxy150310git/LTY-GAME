@@ -1014,11 +1014,20 @@ button{ font-family: inherit; cursor:pointer; border:none; background:none; colo
 .rnote{
   position:absolute;
   top: 0;
-  height: 22px;
+  height: 26px;
   border-radius: 8px;
   background: linear-gradient(180deg, rgba(140,220,255,.95), rgba(102,204,255,.75));
   box-shadow: 0 0 16px rgba(102,204,255,.5), inset 0 -2px 0 rgba(255,255,255,.25);
   will-change: transform;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  color: #06283d;
+  text-shadow: 0 1px 0 rgba(255,255,255,.35);
+  overflow: hidden;
 }
 .rnote.accent{
   background: linear-gradient(180deg, rgba(255,235,160,.95), rgba(255,200,90,.8));
