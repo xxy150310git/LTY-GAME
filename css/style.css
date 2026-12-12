@@ -1033,6 +1033,42 @@ button{ font-family: inherit; cursor:pointer; border:none; background:none; colo
   background: linear-gradient(180deg, rgba(255,235,160,.95), rgba(255,200,90,.8));
   box-shadow: 0 0 18px rgba(255,216,107,.55), inset 0 -2px 0 rgba(255,255,255,.3);
 }
+/* Hold 长条：尾条 */
+.rhold{
+  position:absolute;
+  top: 0;
+  height: 0;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(102,204,255,.35), rgba(102,204,255,.8));
+  box-shadow: 0 0 10px rgba(102,204,255,.35);
+  will-change: transform, height;
+}
+.rhold.done{ background: linear-gradient(180deg, rgba(86,224,176,.5), rgba(86,224,176,.85)); }
+.rhold.missed{ background: linear-gradient(180deg, rgba(122,75,87,.4), rgba(122,75,87,.7)); }
+.rnote.holdhead{
+  background: linear-gradient(180deg, rgba(180,240,255,.95), rgba(120,200,255,.8));
+  box-shadow: 0 0 18px rgba(150,220,255,.6), inset 0 -2px 0 rgba(255,255,255,.3);
+}
+.rnote.holding{
+  background: linear-gradient(180deg,#B6FFE6,#56E0B0);
+  box-shadow: 0 0 24px rgba(86,224,176,.85);
+}
+/* Karaoke 当前行 */
+.rhythm-lyric{
+  position:absolute; top: 10px; left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(10,26,40,.72);
+  border: 1px solid rgba(102,204,255,.25);
+  font-size: 13px; letter-spacing: .06em;
+  color: #9FE8FF; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transition: opacity .25s;
+  pointer-events: none;
+}
+.rhythm-lyric.show{ opacity: 1; }
 .rnote.hit-perfect{ background: linear-gradient(180deg,#B6FFE6,#56E0B0); box-shadow:0 0 22px rgba(86,224,176,.8); }
 .rnote.hit-great  { background: linear-gradient(180deg,#9FE8FF,#66CCFF); }
 .rnote.hit-good   { background: linear-gradient(180deg,#CFD8E3,#8FA4BC); }
@@ -1819,3 +1855,70 @@ button{ font-family: inherit; cursor:pointer; border:none; background:none; colo
   max-width: 320px;
   margin: 0 auto !important;
 }
+
+/* ---------- 音游 · 歌词编辑器与全曲标记 ---------- */
+.rpick-tip{
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #7FC4E8;
+  text-align: center;
+}
+.rsong{ position: relative; }
+.rsong-lyric{
+  position: absolute;
+  right: 5px; bottom: 5px;
+  width: 22px; height: 22px;
+  border-radius: 6px;
+  background: rgba(102,204,255,.16);
+  border: 1px solid rgba(102,204,255,.4);
+  color: #9FE8FF;
+  font-size: 11px; font-style: normal;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.rsong-lyric:hover{ background: rgba(102,204,255,.32); }
+.rsong em.full{
+  position: absolute;
+  left: 6px; top: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(86,224,176,.18);
+  border: 1px solid rgba(86,224,176,.5);
+  color: #B6FFE6;
+  font-size: 10px; font-style: normal;
+}
+.reditor{
+  position: absolute; inset: 6%;
+  display: flex; flex-direction: column;
+  gap: 10px;
+  background: rgba(10,24,38,.92);
+  border: 1px solid rgba(102,204,255,.2);
+  border-radius: 16px;
+  padding: 18px;
+}
+.reditor h3{ margin: 0; font-size: 16px; color: var(--text-main, #EAF6FF); }
+.reditor-tip{ margin: 0; font-size: 12px; line-height: 1.7; color: #8FB8D0; }
+.reditor-ta{
+  flex: 1;
+  resize: none;
+  border-radius: 10px;
+  border: 1px solid rgba(102,204,255,.25);
+  background: rgba(4,14,24,.8);
+  color: var(--text-main, #EAF6FF);
+  padding: 10px 12px;
+  font: 13px/1.8 inherit;
+  outline: none;
+}
+.reditor-ta:focus{ border-color: rgba(102,204,255,.6); }
+.reditor-bar{ display: flex; gap: 8px; flex-wrap: wrap; }
+.reditor-bar .rbtn{
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(102,204,255,.35);
+  background: rgba(102,204,255,.12);
+  color: #CFEFFF;
+  font-size: 13px;
+  cursor: pointer;
+}
+.reditor-bar .rbtn.save{ background: #66CCFF; border-color: #66CCFF; color: #04202F; font-weight: 700; }
+.reditor-bar .rbtn:hover{ filter: brightness(1.15); }

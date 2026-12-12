@@ -1,10 +1,13 @@
 /* ==========================================================
-   ③ 应援打call —— 四轨下落音游（逐字谱）
+   ③ 应援打call —— 四轨下落音游（逐字谱 · 参考开源音游）
    ------------------------------------------------------------
-   谱面由 melody.js 的示意旋律 + 歌词逐字生成：
-   歌词每个字对应一个音符，字落在旋律中该音的发声拍点上，
-   音符上直接显示这个字 —— 打的就是整句歌词。
-   伴奏与谱面共用 AudioContext 时钟预调度，逐拍对齐。
+   谱面参考 osu!mania / Phira(RPE) 的做法：
+   · 音符分 Tap（type 1）与 Hold 长条（type 2，startTime→endTime）
+     —— 旋律中的长音（简谱 "-"）生成 Hold，按住到尾判定
+   · 谱面是数据：歌词是用户内容，可在选曲页「词」里粘贴全曲歌词
+     （每行一句），生成全曲逐字谱，存本地、可导出 JSON 分享
+   · 分段变奏：第二遍镜像、第三遍加重音双押，避免循环单调
+   · 伴奏与谱面共用 AudioContext 时钟预调度，逐拍对齐
    ========================================================== */
 
 (function(){
@@ -31,12 +34,22 @@
   let st = null;
   let diffKey = 'easy';
 
-  /* ---------- 谱面生成 ----------
-     逐字谱：歌词的每个字就是一个音符。
-     第 i 个字落在旋律第 (i % N) 个音的发声拍点上（N 为一遍旋律的音数），
-     循环整首旋律直至唱完歌词 —— 音符永远踩在歌的节奏里。 */
+  /* ---------- 歌词来源 ---------- */
 
-  const LYRIC_STRIP = /[\s，。！？、'"「」：；…·—\-.!?~,(（)）]/g;
+  const LYRIC_STRIP = /[\s，。！？、'"「」『』：；…·—\-.!?~,(（)）]/g;
+
+  // 返回 [{chars:[字...], line:'原句'}]，优先用户自定义全曲歌词
+  function lyricLines(song){
+    const text = S.Lyrics ? S.Lyrics.get(song.id) : null;
+    const src = text || (song.lines || []).join('\n');
+    return src.split('\n')
+      .map(l => l.trim())
+      .filter(Boolean)
+      .map(l => ({ line: l, chars: l.replace(LYRIC_STRIP, '').split('') }))
+      .filter(x => x.chars.length);
+  }
+
+  /* ---------- 谱面生成 ---------- */
 
   function buildChart(song){
     const m = S.MELODIES[song.id];
@@ -45,28 +58,32 @@
     const raw = S.Audio.parseJianpu(m.jp);
     if (!raw.length) return null;
 
-    // 歌词逐字（去空白与标点）
-    const chars = (song.lines || []).join('').replace(LYRIC_STRIP, '').split('');
-    if (!chars.length) chars.push('♪');
+    const lines = lyricLines(song);
+    if (!lines.length) return null;
 
-    const spb = 60 / m.bpm;                       // 每拍秒数
+    const spb = 60 / m.bpm;
     const loopLen = Math.max(...raw.map(n => n.beat + n.dur));
     const midis = raw.map(n => n.midi);
     const lo = Math.min(...midis);
     const span = Math.max(1, Math.max(...midis) - lo);
 
-    // 循环遍数：至少 2 遍（尽量把名句唱完），上限 5 防止慢歌拖太长
+    const custom = !!(S.Lyrics && S.Lyrics.has(song.id));
+    const allChars = [];
+    lines.forEach((ln, li) => ln.chars.forEach(ch => allChars.push({ ch, li })));
+
+    // 循环遍数：内置片段控制在 30 秒附近；全曲歌词放开到最多 12 遍
     const targetBeats = 30 * m.bpm / 60;
-    const needRepeat = Math.ceil(chars.length / raw.length);
-    const REPEAT = Math.max(1, Math.min(5, needRepeat,
-      Math.max(2, Math.floor(targetBeats / loopLen))));
+    const needRepeat = Math.ceil(allChars.length / raw.length);
+    const REPEAT = Math.max(1, Math.min(custom ? 12 : 5, needRepeat,
+      custom ? 12 : Math.max(2, Math.floor(targetBeats / loopLen))));
+
+    const cap = REPEAT * raw.length;
+    const use = allChars.slice(0, cap);
 
     const chart = [];
-    const cap = REPEAT * raw.length;
-    const useChars = chars.slice(0, cap);         // 旋律遍数封顶时截断
-
     let prevLane = -1;
-    useChars.forEach((ch, i) => {
+
+    use.forEach((item, i) => {
       const n = raw[i % raw.length];
       const r = Math.floor(i / raw.length);
       const base = n.beat + r * loopLen;
@@ -74,21 +91,41 @@
       // 音高 → 轨道：整曲音域四等分
       let lane = Math.round((n.midi - lo) / span * 3);
       lane = Math.max(0, Math.min(3, lane));
-      if (r % 2 === 1) lane = 3 - lane;          // 第二遍镜像，避免重复感
 
-      // 同轨避让：窄音区连走时跳到对侧，手感更好
+      // 分段变奏：奇数遍镜像，避免重复感
+      if (r % 2 === 1) lane = 3 - lane;
+
+      // 同轨避让：窄音区连走时跳到对侧
       const prevN = chart[chart.length - 1];
       if (lane === prevLane && prevN && base - prevN.beat < 1.8){
         lane = (lane + 2) % 4;
       }
       prevLane = lane;
 
-      chart.push({ beat: base, lane, midi: n.midi, kind: 'tap', ch });
+      // 长音（简谱 "-"，dur>=2）→ Hold 长条（Phira type 2）
+      const note = {
+        beat: base, lane, midi: n.midi, ch: item.ch,
+        li: item.li, kind: n.dur >= 2 ? 'hold' : 'tap',
+        durBeat: n.dur >= 2 ? n.dur - 1 : 0
+      };
+      note.endTime = (base + note.durBeat) * spb * 1000;
+      chart.push(note);
+
+      // 第三遍起（r % 3 === 2）小节首拍加重音双押 —— 谱面高潮段
+      if (r % 3 === 2 && n.beat % 4 === 0 && note.kind === 'tap'){
+        chart.push({
+          beat: base, lane: (lane + 2) % 4, midi: n.midi + 7,
+          kind: 'accent', li: item.li
+        });
+      }
     });
 
-    // 旋律拍点单调递增，天然不会同轨抢判定，无需去重
+    chart.sort((a, b) => a.beat - b.beat || a.lane - b.lane);
     chart.forEach(c => { c.time = c.beat * spb * 1000; });
-    return { notes: chart, bpm: m.bpm, spb, jp: m.jp, repeat: REPEAT, loopLen };
+    return {
+      notes: chart, bpm: m.bpm, spb, jp: m.jp,
+      repeat: REPEAT, loopLen, lines, custom
+    };
   }
 
   /* ---------- 舞台尺寸 ---------- */
@@ -109,16 +146,25 @@
 
     chart.forEach((c, i) => {
       const el = document.createElement('div');
-      el.className = 'rnote';
-      if (c.ch) el.textContent = c.ch;           // 音符上显示歌词字
+      el.className = 'rnote' + (c.kind === 'hold' ? ' holdhead' : '') + (c.kind === 'accent' ? ' accent' : '');
+      if (c.ch) el.textContent = c.ch;
       el.dataset.i = i;
       el.dataset.lane = c.lane;
-      // 轨道内居中，留出 4% 边距（相对舞台宽），避免长条横杠观感
       el.style.left = (c.lane * laneW + 4) + '%';
       el.style.right = ((3 - c.lane) * laneW + 4) + '%';
       el.style.transform = 'translateY(-60px)';
       c.el = el;
       box.appendChild(el);
+
+      // Hold 长条的尾条（细一些，从头部向上延伸）
+      if (c.kind === 'hold'){
+        const tail = document.createElement('div');
+        tail.className = 'rhold';
+        tail.style.left = (c.lane * laneW + 22) + '%';
+        tail.style.right = ((3 - c.lane) * laneW + 22) + '%';
+        c.tailEl = tail;
+        box.appendChild(tail);
+      }
     });
   }
 
@@ -136,23 +182,45 @@
     if (kind === 'miss'){
       st.combo = 0;
       if (c.el){
-        // 定格在判定线下方一点，不再跟着时钟往下走
         c.el.style.transform = 'translateY(' + (st.judgeY + 14) + 'px)';
         c.el.classList.add('missed');
       }
+      if (c.tailEl) c.tailEl.classList.add('missed');
     } else {
       st.combo++;
       st.maxCombo = Math.max(st.maxCombo, st.combo);
       st.score += SCORE[kind] + Math.min(st.combo, 40) * 2;
       if (c.el){
         c.el.classList.add('hit-' + kind);
-        // 命中后钉在判定线上，再淡出
         c.el.style.transform = 'translateY(' + (st.judgeY - 6) + 'px)';
       }
       S.Audio.tone(S.Audio.midiToFreq(c.midi + 12), 0, 0.09, {
         type: 'triangle', gain: kind === 'perfect' ? 0.14 : 0.1
       });
       popJudge(kind);
+    }
+    hud();
+  }
+
+  // Hold 尾部松手判定：按满 → PERFECT bonus；提前松 → GOOD
+  function holdRelease(c){
+    if (!c || !c.holding) return;
+    c.holding = false;
+    const el = performance.now() - st.startAt;
+    if (c.judge === 'miss') return;
+    if (c.tailEl){
+      c.tailEl.classList.add('done');
+      c.tailEl.style.transform = 'translateY(' + st.judgeY + 'px)';
+    }
+    if (el >= c.endTime - st.win.good){
+      st.combo++;
+      st.maxCombo = Math.max(st.maxCombo, st.combo);
+      st.score += 180 + Math.min(st.combo, 40);
+      popJudge('perfect');
+    } else {
+      st.combo++;
+      st.score += 80;
+      popJudge('good');
     }
     hud();
   }
@@ -175,6 +243,32 @@
     if (st.combo >= 5) box.classList.add('hot'); else box.classList.remove('hot');
   }
 
+  /* ---------- Karaoke 当前行 ---------- */
+
+  let karaokeTimer = 0;
+  function updateKaraoke(){
+    if (!st || st.ended) return;
+    const el = performance.now() - st.startAt;
+    let best = null, bestD = Infinity;
+    st.chart.forEach(c => {
+      if (c.done || c.li == null) return;
+      const d = Math.abs(c.time - el);
+      if (d < bestD){ bestD = d; best = c; }
+    });
+    const box = $('#rhythmLyric');
+    if (box){
+      if (best && bestD < 4000){
+        if (box.dataset.li !== String(best.li)){
+          box.dataset.li = String(best.li);
+          box.textContent = st.lines[best.li].line;
+        }
+        box.classList.add('show');
+      } else {
+        box.classList.remove('show');
+      }
+    }
+  }
+
   /* ---------- 主循环 ---------- */
 
   function loop(){
@@ -186,23 +280,43 @@
 
     st.chart.forEach(c => {
       if (c.done){
-        // 判定过的音符淡出，避免堆在判定线上挡住视野
         if (c.el && c.judge){
           c.fade = (c.fade || 0) + 16;
-          if (c.fade > 300){
+          if (c.fade > 300 && c.kind !== 'hold'){
             c.el.style.display = 'none';
           } else {
             const base = c.judge === 'miss' ? 0.5 : 1;
-            c.el.style.opacity = String(base * (1 - c.fade / 300));
+            c.el.style.opacity = String(base * (1 - Math.min(1, c.fade / 300)));
           }
+        }
+        if (c.tailEl && c.tailEl.classList.contains('done')){
+          c.tailFade = (c.tailFade || 0) + 16;
+          if (c.tailFade > 300) c.tailEl.style.display = 'none';
+          else c.tailEl.style.opacity = String(1 - c.tailFade / 300);
         }
         return;
       }
+
       const y = judgeY * (1 - (c.time - el) / travel);
       if (c.el){
         c.el.style.transform = 'translateY(' + y.toFixed(1) + 'px)';
       }
-      if (el - c.time > st.win.miss) judge(c, 'miss');
+
+      // Hold 长条：尾端在上、头端在下
+      if (c.kind === 'hold' && c.tailEl){
+        const yTail = judgeY * (1 - (c.endTime - el) / travel);
+        const len = Math.max(0, y - yTail);
+        c.tailEl.style.height = len.toFixed(1) + 'px';
+        c.tailEl.style.transform = 'translateY(' + yTail.toFixed(1) + 'px)';
+        // 按住时头部钉在判定线上，尾条继续下落
+        if (c.holding){
+          c.el.style.transform = 'translateY(' + (judgeY - 6) + 'px)';
+        }
+        // 按住状态到点自动完成
+        if (c.holding && el >= c.endTime) holdRelease(c);
+      }
+
+      if (el - c.time > st.win.miss && !c.holding) judge(c, 'miss');
     });
 
     if (el > st.endAt) return settle();
@@ -223,7 +337,7 @@
 
     let best = null, bestD = Infinity;
     st.chart.forEach(c => {
-      if (c.done || c.lane !== lane) return;
+      if (c.done || c.lane !== lane || c.holding) return;
       const d = Math.abs(c.time - el);
       if (d < bestD){ bestD = d; best = c; }
     });
@@ -233,33 +347,39 @@
                  : bestD <= st.win.great   ? 'great'
                  : 'good';
       judge(best, kind);
+      if (best.kind === 'hold'){
+        best.holding = true;           // 头命中，进入长按状态
+        best.el.classList.add('holding');
+      }
     } else {
       S.Audio.tone(S.Audio.midiToFreq(48), 0, 0.05, { type: 'sine', gain: 0.05 });
     }
   }
 
-  /* ---------- 伴奏 ----------
-     不再用 setTimeout 链循环（每遍误差累积），
-     改为一次性按 AudioContext 时钟预调度整局伴奏，
-     谱面以伴奏第一拍为原点计时 —— 逐拍严格对齐。 */
+  function release(lane){
+    if (!st || st.ended) return;
+    st.chart.forEach(c => {
+      if (c.holding && c.lane === lane) holdRelease(c);
+    });
+  }
 
-  const BG_LEAD = 0.06;   // 与 audio.js 内 lead 一致
+  /* ---------- 伴奏 ---------- */
+
+  const BG_LEAD = 0.06;
 
   function startBg(chart){
     const m = S.MELODIES[st.song.id];
     if (!m) return;
     const last = st.chart[st.chart.length - 1];
-    // 伴奏循环到谱面最后一个音符之后再留 1.5 秒
     const needMs = last.time + 1500;
     const loopMs = chart.loopLen * chart.spb * 1000;
-    const loops = Math.max(1, Math.min(6, Math.ceil(needMs / loopMs)));
+    const loops = Math.max(1, Math.min(24, Math.ceil(needMs / loopMs)));
 
     const bg = S.Audio.scheduleMelody(m.jp, m.bpm, {
-      // 伴奏第一拍正好落在倒数结束的那一刻（startAt）
       delay: 2.6 - BG_LEAD,
       loops, gain: 0.06, type: 'sine'
     });
-    if (bg) st.startAt = bg.perfStart + 2600;   // 谱面时钟原点与伴奏 t0 同步
+    if (bg) st.startAt = bg.perfStart + 2600;
   }
 
   /* ---------- 开局 / 结算 ---------- */
@@ -274,10 +394,9 @@
     const token = Date.now();
     S.Router.show('rhythm');
 
-    // 退出选曲面板，恢复谱面容器
     const stage = $('#rhythmStage');
     stage.classList.remove('picking');
-    const oldPick = stage.querySelector('.rpick');
+    const oldPick = stage.querySelector('.rpick, .reditor');
     if (oldPick) oldPick.remove();
 
     const { judgeY } = metrics();
@@ -286,12 +405,13 @@
     st = {
       song, token,
       chart: chart.notes,
+      lines: chart.lines,
       total: chart.notes.length,
-      startAt: performance.now() + 2600,     // 留出倒数
+      startAt: performance.now() + 2600,
       travel: d.travel,
       win: d.win,
       judgeY,
-      endAt: 2600 + last.time + 1400,
+      endAt: 2600 + last.time + Math.max(1400, (last.endTime || last.time) - last.time + 900),
       score: 0, combo: 0, maxCombo: 0,
       counts: { perfect: 0, great: 0, good: 0, miss: 0 },
       live: false, ended: false, raf: 0
@@ -299,16 +419,15 @@
 
     $('#rSong').textContent = song.title;
     $('#rDiff').textContent = d.name;
-    $('#rStep').textContent = '共 ' + st.total + ' 个音符';
+    $('#rStep').textContent = (chart.custom ? '全曲' : '片段') + ' · 共 ' + st.total + ' 字';
     $('#rhythmHint').textContent = LABELS.join('  ');
+    const lb = $('#rhythmLyric');
+    if (lb){ lb.textContent = ''; delete lb.dataset.li; }
     mountNotes(chart.notes);
     hud();
 
-    // 预调度伴奏：必须在用户手势回调内执行（AudioContext 权限），
-    // 同时把谱面时钟原点对齐到伴奏第一拍
     startBg(chart);
 
-    // 倒数
     const cd = $('#rhythmCount');
     let n = 3;
     cd.textContent = n;
@@ -328,6 +447,7 @@
       if (!st || st.token !== token) return;
       st.live = true;
       loop();
+      karaokeTimer = setInterval(updateKaraoke, 250);
     }, 2600);
   }
 
@@ -335,6 +455,7 @@
     if (!st || st.ended) return;
     st.ended = true;
     cancelAnimationFrame(st.raf);
+    clearInterval(karaokeTimer);
     S.Audio.stopAll();
     S.Audio.sfx('finish');
 
@@ -370,8 +491,81 @@
       st.ended = true;
       cancelAnimationFrame(st.raf);
     }
+    clearInterval(karaokeTimer);
     S.Audio.stopAll();
     st = null;
+  }
+
+  /* ---------- 歌词编辑器 ---------- */
+
+  function editor(song){
+    S.Router.show('rhythm');
+    const stage = $('#rhythmStage');
+    stage.classList.add('picking');
+    $('#rhythmNotes').innerHTML = '';
+    const old = stage.querySelector('.rpick, .reditor');
+    if (old) old.remove();
+
+    const wrap = document.createElement('div');
+    wrap.className = 'reditor';
+    wrap.innerHTML =
+      '<h3>' + song.title + ' · 歌词</h3>' +
+      '<p class="reditor-tip">每行一句，想打全曲就把整首歌词贴进来（空行自动忽略）。' +
+      '保存在本机，可导出 JSON 分享给其他锦依卫。旋律长音处会出现长按（Hold）长条。</p>' +
+      '<textarea class="reditor-ta" spellcheck="false" placeholder="第一行歌词&#10;第二行歌词&#10;……"></textarea>' +
+      '<div class="reditor-bar">' +
+      '<button class="rbtn save">保存开打</button>' +
+      '<button class="rbtn clear">清除</button>' +
+      '<button class="rbtn exp">导出</button>' +
+      '<button class="rbtn imp">导入</button>' +
+      '<button class="rbtn back">返回</button>' +
+      '</div>' +
+      '<input type="file" accept=".json,application/json" class="reditor-file" hidden>';
+
+    const ta = wrap.querySelector('.reditor-ta');
+    ta.value = (S.Lyrics && S.Lyrics.get(song.id)) || (song.lines || []).join('\n');
+
+    wrap.querySelector('.save').addEventListener('click', () => {
+      const has = S.Lyrics.set(song.id, ta.value);
+      S.Audio.sfx('tap');
+      if (has) start(song, diffKey); else picker();
+    });
+    wrap.querySelector('.clear').addEventListener('click', () => {
+      S.Lyrics.set(song.id, '');
+      ta.value = (song.lines || []).join('\n');
+      S.Audio.sfx('tap');
+    });
+    wrap.querySelector('.exp').addEventListener('click', () => {
+      const blob = new Blob([S.Lyrics.export()], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'jinyiwei-lyrics.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+    wrap.querySelector('.imp').addEventListener('click', () => {
+      wrap.querySelector('.reditor-file').click();
+    });
+    wrap.querySelector('.reditor-file').addEventListener('change', e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const fr = new FileReader();
+      fr.onload = () => {
+        try {
+          const n = S.Lyrics.import(fr.result);
+          ta.value = S.Lyrics.get(song.id) || ta.value;
+          S.Audio.sfx('correct');
+          wrap.querySelector('.reditor-tip').textContent = '已导入 ' + n + ' 首歌词 ✓';
+        } catch(err){
+          S.Audio.sfx('wrong');
+          wrap.querySelector('.reditor-tip').textContent = '导入失败：' + err.message;
+        }
+      };
+      fr.readAsText(f);
+    });
+    wrap.querySelector('.back').addEventListener('click', () => picker());
+
+    stage.appendChild(wrap);
   }
 
   /* ---------- 选曲面板 ---------- */
@@ -385,11 +579,13 @@
     $('#rStep').textContent = '选一首，开始应援';
     $('#rSong').textContent = '应援打call';
     $('#rhythmHint').textContent = LABELS.join('  ');
+    const lb = $('#rhythmLyric');
+    if (lb) lb.classList.remove('show');
 
     const stage = $('#rhythmStage');
     stage.classList.add('picking');
     $('#rhythmNotes').innerHTML = '';
-    const old = stage.querySelector('.rpick');
+    const old = stage.querySelector('.rpick, .reditor');
     if (old) old.remove();
 
     const wrap = document.createElement('div');
@@ -412,6 +608,13 @@
     });
     wrap.appendChild(diffBar);
 
+    if (S.Lyrics && S.Lyrics.count()){
+      const tip = document.createElement('p');
+      tip.className = 'rpick-tip';
+      tip.textContent = '已有 ' + S.Lyrics.count() + ' 首自定义全曲歌词（曲目卡上的「词」可编辑）';
+      wrap.appendChild(tip);
+    }
+
     // 曲目网格
     const grid = document.createElement('div');
     grid.className = 'rpick-grid';
@@ -420,9 +623,23 @@
       b.className = 'rsong';
       b.style.setProperty('--h', s.hue);
       const mark = S.Save.get(s.id, 'rhythm');
+      const hasLyric = S.Lyrics && S.Lyrics.has(s.id);
       b.innerHTML = '<b>' + s.title + '</b><span>' + s.year + '</span>' +
+                    (hasLyric ? '<em class="full">全曲</em>' : '') +
                     (mark ? '<em class="m-' + mark + '">' + mark + '</em>' : '');
       b.addEventListener('click', () => { S.Audio.sfx('tap'); start(s, diffKey); });
+
+      // 「词」按钮：打开歌词编辑器
+      const edit = document.createElement('i');
+      edit.className = 'rsong-lyric';
+      edit.textContent = '词';
+      edit.title = '编辑歌词（全曲逐字谱）';
+      edit.addEventListener('click', ev => {
+        ev.stopPropagation();
+        S.Audio.sfx('tap');
+        editor(s);
+      });
+      b.appendChild(edit);
       grid.appendChild(b);
     });
     wrap.appendChild(grid);
@@ -436,7 +653,13 @@
     const v = document.getElementById('view-rhythm');
     if (!v || !v.classList.contains('is-active')) return;
     const i = KEYS.indexOf(e.key.toLowerCase());
-    if (i > -1){ e.preventDefault(); press(i); }
+    if (i > -1 && !e.repeat){ e.preventDefault(); press(i); }
+  });
+  document.addEventListener('keyup', e => {
+    const v = document.getElementById('view-rhythm');
+    if (!v || !v.classList.contains('is-active')) return;
+    const i = KEYS.indexOf(e.key.toLowerCase());
+    if (i > -1) release(i);
   });
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -446,8 +669,10 @@
     [0, 1, 2, 3].forEach(i => {
       const k = document.getElementById('rKey' + i);
       if (!k) return;
-      // 触摸与鼠标统一用 pointerdown，移动端零延迟
       k.addEventListener('pointerdown', ev => { ev.preventDefault(); press(i); });
+      k.addEventListener('pointerup',   ev => { ev.preventDefault(); release(i); });
+      k.addEventListener('pointercancel', () => release(i));
+      k.addEventListener('pointerleave', () => release(i));
     });
   });
 
@@ -457,5 +682,5 @@
     st.judgeY = m.judgeY;
   });
 
-  S.Rhythm = { picker, start, stop, press, get state(){ return st; } };
+  S.Rhythm = { picker, start, stop, press, release, editor, get state(){ return st; } };
 })();
